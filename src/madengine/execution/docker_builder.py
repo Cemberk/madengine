@@ -105,9 +105,11 @@ class DockerBuilder:
         Returns:
             str: The context path.
         """
-        if image_spec.effective_image_spec(info, self.context.ctx):
+        spec = image_spec.effective_image_spec(info, self.context.ctx)
+        if spec:
+            # A MAD image builds MAD's Dockerfile, which reads compat/ and scripts/: the MAD root.
             # A generated Dockerfile copies from docker/ (patches, files): its context.
-            return "./docker"
+            return "." if image_spec.is_mad_image(spec) else "./docker"
         if "dockercontext" in info and info["dockercontext"] != "":
             return info["dockercontext"]
         dockerfile_hint = (info.get("dockerfile") or "").lower()
@@ -479,6 +481,14 @@ class DockerBuilder:
             build_info["build_plan"] = build_plan.to_dict()
             if overridden_args:
                 build_info["build_plan"]["overridden_args"] = sorted(overridden_args)
+        if build_plan and build_plan.resolved.get("framework"):
+            # A MAD image: MAD's verdict, decided at the end of its build from what the image holds.
+            verdict = image_spec.read_mad_verdict(self.console, docker_image)
+            if verdict:
+                build_info["mad_verified"] = verdict
+                self.rich_console.print(
+                    f"[{'green' if verdict.startswith('VERIFIED') else 'yellow'}]MAD: {verdict}[/]"
+                )
         # Spec-built images record their stack at build time, so reading it is
         # cheap. Hand-written Dockerfiles need a probe run, which is opt-in.
         probe = bool(self.context.ctx.get("image_probe"))

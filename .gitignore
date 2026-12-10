@@ -137,6 +137,8 @@ venv/
 # directories madengine populates in the working directory during a run. Left
 # unanchored they also swallow packaged source such as src/madengine/scripts/.
 docker/
+# The MAD checkout tests read (MAD's framework Dockerfile).
+!tests/fixtures/mad_checkout/docker/
 /scripts/
 /*.json
 .*_env/

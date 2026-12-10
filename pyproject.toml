@@ -76,6 +76,7 @@ allow-direct-references = true
 artifacts = [
   "src/madengine/scripts/**",
   "src/madengine/configs/**",
+  "src/madengine/stack/data/**",
 ]
 
 [tool.hatch.version]

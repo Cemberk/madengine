@@ -539,11 +539,52 @@ entry for the same key, so an operator can still redirect a build without editin
 
 ### Declarative Image Spec (`image_spec`)
 
-Instead of pointing at a hand-written Dockerfile, a workload can describe its
-image. Two files in the MAD checkout carry it:
+Instead of pointing at a hand-written Dockerfile, a card (or `--additional-context`
+for one run) can give an `image_spec`. It is one of two kinds: it selects one of
+MAD's images, or it composes an image.
 
-- `compat/rocm.yaml`, the **compatibility matrix**: the ROCm releases, wheel
-  indexes and component builds MAD authorizes. A component build is keyed
+#### Selecting a MAD image
+
+A MAD checkout records its images in `compat/rocm.yaml`: per ROCm release and
+framework, named images such as `vllm-0.33` and `vllm-0.34`, each the release
+image that ships a stack and the wheels it is made of, and `verified`, what has
+been proven to work. MAD's own Dockerfile (`docker/<framework>.ubuntu.amd.Dockerfile`)
+spells out every command. A spec that names a `framework` builds that Dockerfile,
+with the build arguments that select the image; MAD's
+`scripts/common/rocm/rocm.py` checks the selection, so madengine re-describes
+nothing and cannot drift from MAD's recipes:
+
+```json
+"image_spec": {"framework": "vllm", "image": "vllm-0.34"}
+"image_spec": {"framework": "vllm", "image": "vllm-0.34", "base": "os", "gpu_arch": "gfx1201"}
+"image_spec": {"framework": "vllm", "image": "vllm-0.34", "components": {"amd-aiter": "amd-aiter==0.1.30"}}
+```
+
+| Key | Meaning |
+|-----|---------|
+| `framework` | MAD's framework Dockerfile (`vllm`, ...) |
+| `image` | One of the framework's images in `compat/rocm.yaml`; omit for the Dockerfile's default |
+| `rocm` | The release, when the image is in more than one |
+| `base` | `image` (default: the image's own release image), `os` (its wheels on a plain OS, `ubuntu:22.04`), or an image reference |
+| `gpu_arch` | The GPU to build for (default `MAD_SYSTEM_GPU_ARCHITECTURE`) |
+| `components` | Replace a component: a pip requirement, a wheel URL, `git+<repo>@<commit>`, a build key or `none` |
+
+The build uses the MAD root as context (the Dockerfile reads `compat/` and
+`scripts/`). MAD decides at the end of the build whether the image holds what it
+verified; madengine records that verdict as `mad_verified` in the build manifest
+and prints it, and `--explain` shows the selection with MAD's status. A card's or
+the context's `docker_build_arg` still wins over the spec's build arguments.
+
+#### Composing an image
+
+A composed spec selects component builds from the **compatibility matrix**:
+madengine's own data (`madengine/stack/data/rocm.yaml`: the ROCm releases TheRock
+publishes, their wheel indexes, and the component builds madengine composes from),
+with the checkout's `compat/rocm.yaml` laid over it when there is one (the
+checkout's entries win). Two files carry a workload's image:
+
+- the **compatibility matrix**: the ROCm releases, wheel
+  indexes and component builds madengine authorizes. A component build is keyed
   `<version>@<origin>`, because the same version exists as different builds,
   one per framework stack. Each entry installs as an exact wheel (`url`), a pip
   `requirement` against a named index, or a pinned `source` build (repo, commit,
@@ -602,9 +643,10 @@ else that differs per GPU goes under `variants.<gfx>`, laid over the spec for th
 architecture (mappings merged, `null` removing a key), e.g. a component only one
 GPU needs: `variants: {gfx942: {components: {mori: "158c7e83@sglang"}}}`.
 
-A card with an `image_spec` is built with the `./docker` context (what the
+A card with a composed `image_spec` is built with the `./docker` context (what the
 generated Dockerfile copies from: `patches/`, `copy` files), whatever its
-`dockercontext` says for its hand-written Dockerfile.
+`dockercontext` says for its hand-written Dockerfile; a MAD image builds with the
+MAD root, as its Dockerfile needs.
 
 **Pinned source stacks.** A `source` build may carry `patches`: changes that
 are not upstream yet, as files under `docker/patches/` with their digest,

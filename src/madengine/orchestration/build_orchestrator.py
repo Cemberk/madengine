@@ -1269,6 +1269,9 @@ class BuildOrchestrator:
                     "registry_image_name": registry_image_name,
                     "build_arg_flags": build_arg_flags,
                     "build_plan": spec_plan.to_dict() if spec_plan else None,
+                    # The same context as a local build: the card's dockercontext (MAD's
+                    # framework Dockerfiles read compat/ and scripts/ from the MAD root).
+                    "build_context": DockerBuilder(self.context, self.console).get_context_path(model),
                 }
             )
         self.rich_console.print("")
@@ -1292,12 +1295,13 @@ class BuildOrchestrator:
             reg_img_q = shlex.quote(str(pmd["registry_image_name"]))
             df_q = shlex.quote(str(pmd["dockerfile_path"]))
             model_q = shlex.quote(str(pmd["model_name"]))
+            context_q = shlex.quote(str(pmd["build_context"]))
             build_steps += f"""
 # --- Model {idx}/{len(per_model_data)} ---
 echo "=== Building" {model_q} "==="
 echo "Dockerfile:" {df_q}
 echo "Local image:" {local_q}
-docker build --network=host -t {local_q} {no_cache_flag} {pmd["build_arg_flags"]} --pull -f {df_q} ./docker 2>&1
+docker build --network=host -t {local_q} {no_cache_flag} {pmd["build_arg_flags"]} --pull -f {df_q} {context_q} 2>&1
 BUILD_RC=$?
 if [ $BUILD_RC -ne 0 ]; then
     echo "❌ Docker build FAILED for" {model_q} "(exit $BUILD_RC)"

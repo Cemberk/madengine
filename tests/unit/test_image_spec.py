@@ -27,6 +27,16 @@ MATRIX = {
     },
 }
 SPEC = {"rocm": "7.2", "python": "3.12", "components": {"torch": "2.10.0+rocm7.2"}}
+REAL_DEFAULT_MATRIX = image_spec.DEFAULT_MATRIX
+
+
+@pytest.fixture(autouse=True)
+def only_the_checkout_matrix(tmp_path_factory, monkeypatch):
+    """These tests compose against MATRIX alone: madengine's own data (laid under a checkout's
+    compat/rocm.yaml) is switched off; TestDefaultMatrix tests the layering."""
+    empty = tmp_path_factory.mktemp("default") / "rocm.yaml"
+    empty.write_text("{}\n")
+    monkeypatch.setattr(image_spec, "DEFAULT_MATRIX", str(empty))
 
 
 def write_mad(root, folder_spec=None):
@@ -125,9 +135,10 @@ class TestResolve:
         assert a.digest() == image_spec.resolve(SPEC, "AMD", "gfx942").digest()
         assert a.digest() != b.digest()
 
-    def test_missing_matrix_points_at_mad_root(self, tmp_path):
-        with pytest.raises(ImageSpecError, match=r"compat[\\/]rocm\.yaml"):
-            image_spec.load_matrix(str(tmp_path / "nowhere"))
+    def test_without_a_checkout_matrix_madengine_composes_from_its_own(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(image_spec, "DEFAULT_MATRIX", REAL_DEFAULT_MATRIX)
+        matrix = image_spec.load_matrix(str(tmp_path / "nowhere"))
+        assert matrix["default_release"] and matrix["indexes"]["therock_stable"]
 
 
 class TestModelDir:
@@ -160,9 +171,10 @@ class TestModelDir:
         assert "torch" in result.output
 
     def test_error_names_the_directory_searched(self, tmp_path, monkeypatch):
+        """A MAD image needs a MAD checkout; the error names the one it looked in."""
         monkeypatch.setenv("MODEL_DIR", str(tmp_path / "elsewhere"))
         with pytest.raises(ImageSpecError) as err:
-            image_spec.load_matrix()
+            image_spec.resolve({"framework": "vllm", "image": "vllm-0.34"}, "AMD")
         assert str(tmp_path / "elsewhere") in str(err.value)
 
 
